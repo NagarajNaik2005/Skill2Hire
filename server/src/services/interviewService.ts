@@ -23,31 +23,131 @@ export class InterviewService {
       'Frontend Developer': ['JavaScript', 'HTML5', 'CSS3', 'React'],
       'Backend Developer': ['Node.js', 'Express', 'SQL', 'REST API'],
       'Full Stack Developer': ['JavaScript', 'React', 'Node.js', 'Database (SQL/NoSQL)'],
-      'Software Engineer': ['Data Structures', 'Algorithms', 'OOP', 'Git']
+      'Software Engineer': ['Data Structures', 'Algorithms', 'OOP', 'Git'],
+      'Flutter Developer': ['Dart', 'Flutter', 'REST API', 'Git'],
+      'Mobile Developer': ['Mobile Development', 'Flutter/React Native/Swift/Kotlin', 'REST API', 'Git'],
+      'Android Developer': ['Kotlin/Java', 'Android', 'REST API', 'Git'],
+      'iOS Developer': ['Swift', 'iOS/SwiftUI', 'REST API', 'Git'],
+      'DevOps Engineer': ['Docker', 'Kubernetes', 'CI/CD', 'Linux'],
+      'Cloud Engineer': ['AWS/Cloud', 'Docker', 'Linux', 'Networking/CI/CD'],
+      'Data Engineer': ['SQL', 'Python', 'ETL/Pipelines', 'Big Data/Database'],
+      'Data Scientist': ['Python', 'SQL', 'Machine Learning', 'Pandas/Statistics'],
+      'Data Analyst': ['SQL', 'Excel/Spreadsheets', 'Power BI/Tableau', 'Data Analysis'],
+      'Machine Learning Engineer': ['Python', 'Machine Learning', 'Deep Learning', 'PyTorch/TensorFlow'],
+      'AI Engineer': ['Python', 'Machine Learning', 'Deep Learning', 'AI/LLMs'],
+      'QA Engineer': ['Automation Testing', 'Selenium/Cypress', 'Test Cases', 'Git'],
+      'Cybersecurity Engineer': ['Network Security', 'Linux', 'Vulnerability Assessment', 'Cryptography'],
+      'Embedded Systems Engineer': ['C/C++', 'Embedded Systems', 'Operating Systems', 'Git'],
+      'Firmware Engineer': ['C/C++', 'Embedded Systems', 'Microcontrollers', 'Git'],
+      'Blockchain Developer': ['Solidity', 'Smart Contracts', 'Web3', 'JavaScript']
     };
 
     const requirementAliases: Record<string, string[]> = {
       'JavaScript': ['javascript', 'js', 'ecmascript', 'es6', 'typescript', 'ts'],
-      'HTML5': ['html5', 'html'],
-      'CSS3': ['css3', 'css', 'tailwind css', 'tailwindcss', 'scss', 'sass', 'bootstrap'],
-      'React': ['react', 'react.js', 'reactjs', 'next.js', 'nextjs'],
-      'Node.js': ['node.js', 'nodejs', 'node'],
-      'Express': ['express', 'express.js', 'expressjs'],
-      'SQL': ['sql', 'mysql', 'postgresql', 'postgres', 'sqlite', 'oracle', 'mssql'],
-      'REST API': ['rest api', 'rest apis', 'restful api', 'restful apis', 'restful', 'rest', 'graphql'],
+      'HTML5': ['html5', 'html', 'responsive design', 'web development'],
+      'CSS3': ['css3', 'css', 'tailwind css', 'tailwindcss', 'tailwind', 'scss', 'sass', 'bootstrap', 'material-ui', 'mui'],
+      'React': ['react', 'react.js', 'reactjs', 'next.js', 'nextjs', 'redux', 'frontend', 'ui/ux'],
+      'Node.js': ['node.js', 'nodejs', 'node', 'express', 'nestjs', 'backend'],
+      'Express': ['express', 'express.js', 'expressjs', 'koa', 'fastify'],
+      'SQL': ['sql', 'mysql', 'postgresql', 'postgres', 'sqlite', 'oracle', 'mssql', 'mariadb'],
+      'REST API': ['rest api', 'rest apis', 'restful api', 'restful apis', 'restful', 'rest', 'graphql', 'web services', 'apis', 'api'],
       'Database (SQL/NoSQL)': [
         'database', 'databases', 'dbms', 'sql', 'nosql', 'mongodb', 'mongodb atlas',
-        'mysql', 'postgresql', 'postgres', 'sqlite', 'redis', 'firebase', 'dynamodb', 'oracle'
+        'mysql', 'postgresql', 'postgres', 'sqlite', 'redis', 'firebase', 'firestore', 'dynamodb', 'oracle', 'supabase'
       ],
       'Data Structures': ['data structures', 'data structure', 'dsa', 'data structures and algorithms'],
-      'Algorithms': ['algorithms', 'algorithm', 'dsa', 'data structures and algorithms'],
-      'OOP': ['oop', 'oops', 'object oriented programming', 'object-oriented programming'],
-      'Git': ['git', 'github', 'gitlab', 'version control']
+      'Algorithms': ['algorithms', 'algorithm', 'dsa', 'data structures and algorithms', 'problem solving'],
+      'OOP': ['oop', 'oops', 'object oriented programming', 'object-oriented programming', 'system design'],
+      'Git': ['git', 'github', 'gitlab', 'version control', 'bitbucket'],
+      'Dart': ['dart', 'flutter'],
+      'Flutter': ['flutter', 'dart', 'mobile app development', 'cross-platform'],
+      'Mobile Development': ['mobile development', 'mobile app development', 'flutter', 'react native', 'android', 'ios', 'swift', 'kotlin'],
+      'Flutter/React Native/Swift/Kotlin': ['flutter', 'react native', 'swift', 'swiftui', 'kotlin', 'dart', 'android', 'ios'],
+      'Kotlin/Java': ['kotlin', 'java', 'android studio', 'android'],
+      'Android': ['android', 'android studio', 'kotlin', 'java'],
+      'Swift': ['swift', 'swiftui', 'xcode', 'objective-c'],
+      'iOS/SwiftUI': ['ios', 'swiftui', 'swift', 'xcode'],
+      'Docker': ['docker', 'containers', 'containerization'],
+      'Kubernetes': ['kubernetes', 'k8s', 'orchestration', 'helm'],
+      'CI/CD': ['ci/cd', 'github actions', 'gitlab ci', 'jenkins', 'automation', 'devops'],
+      'Linux': ['linux', 'unix', 'ubuntu', 'bash', 'shell', 'powershell'],
+      'AWS/Cloud': ['aws', 'amazon web services', 'azure', 'gcp', 'google cloud', 'cloud'],
+      'Networking/CI/CD': ['networking', 'computer networks', 'ci/cd', 'github actions', 'jenkins', 'terraform'],
+      'ETL/Pipelines': ['etl', 'data pipelines', 'airflow', 'spark', 'pyspark', 'kafka', 'data pipeline'],
+      'Big Data/Database': ['big data', 'hadoop', 'spark', 'kafka', 'sql', 'snowflake', 'databricks', 'bigquery', 'mongodb', 'postgresql'],
+      'Python': ['python', 'pandas', 'numpy', 'django', 'flask', 'fastapi'],
+      'Machine Learning': ['machine learning', 'ml', 'scikit-learn', 'deep learning', 'data science', 'ai'],
+      'Pandas/Statistics': ['pandas', 'numpy', 'scipy', 'statistics', 'matplotlib', 'seaborn', 'data analysis'],
+      'Excel/Spreadsheets': ['excel', 'spreadsheets', 'google sheets', 'data analysis'],
+      'Power BI/Tableau': ['power bi', 'tableau', 'data visualization', 'dashboards', 'bi tools'],
+      'Data Analysis': ['data analysis', 'data analytics', 'sql', 'pandas', 'excel', 'tableau', 'power bi'],
+      'Deep Learning': ['deep learning', 'neural networks', 'cnn', 'rnn', 'transformers', 'pytorch', 'tensorflow', 'keras'],
+      'PyTorch/TensorFlow': ['pytorch', 'tensorflow', 'keras', 'hugging face', 'opencv'],
+      'AI/LLMs': ['ai', 'artificial intelligence', 'genai', 'generative ai', 'llms', 'nlp', 'langchain'],
+      'Automation Testing': ['automation testing', 'testing', 'qa', 'test automation', 'selenium', 'cypress', 'playwright', 'unit testing'],
+      'Selenium/Cypress': ['selenium', 'cypress', 'playwright', 'puppeteer', 'jest', 'junit', 'vitest'],
+      'Test Cases': ['test cases', 'qa', 'manual testing', 'integration testing', 'e2e testing', 'unit testing', 'test plans'],
+      'Network Security': ['network security', 'cybersecurity', 'firewalls', 'wireshark', 'tcp/ip', 'information security'],
+      'Vulnerability Assessment': ['vulnerability assessment', 'penetration testing', 'ethical hacking', 'owasp', 'burp suite', 'soc'],
+      'Cryptography': ['cryptography', 'ssl/tls', 'encryption', 'security protocols', 'oauth', 'jwt'],
+      'C/C++': ['c', 'c++', 'embedded c', 'c/c++'],
+      'Embedded Systems': ['embedded systems', 'embedded', 'rtos', 'microcontrollers', 'arduino', 'iot', 'hardware'],
+      'Microcontrollers': ['microcontrollers', 'arduino', 'arm', 'embedded systems', 'sensors', 'iot'],
+      'Operating Systems': ['operating systems', 'os', 'linux', 'rtos', 'concurrency'],
+      'Solidity': ['solidity', 'smart contracts', 'ethereum', 'evm'],
+      'Smart Contracts': ['smart contracts', 'solidity', 'web3', 'ethereum'],
+      'Web3': ['web3', 'web3.js', 'ethers.js', 'blockchain', 'dapps', 'crypto']
     };
 
-    const targetKey = Object.keys(rolePrerequisites).find(k =>
-      targetRole.toLowerCase().includes(k.toLowerCase())
-    ) || 'Software Engineer';
+    // Find the best-matching role key or dynamically match based on keywords
+    const lowerRole = targetRole.toLowerCase();
+    let targetKey = Object.keys(rolePrerequisites).find(k =>
+      lowerRole.includes(k.toLowerCase()) || k.toLowerCase().includes(lowerRole)
+    );
+
+    if (!targetKey) {
+      if (lowerRole.includes('front') || lowerRole.includes('react') || lowerRole.includes('ui') || lowerRole.includes('web')) {
+        targetKey = 'Frontend Developer';
+      } else if (lowerRole.includes('flutter')) {
+        targetKey = 'Flutter Developer';
+      } else if (lowerRole.includes('android')) {
+        targetKey = 'Android Developer';
+      } else if (lowerRole.includes('ios') || lowerRole.includes('swift')) {
+        targetKey = 'iOS Developer';
+      } else if (lowerRole.includes('mobile')) {
+        targetKey = 'Mobile Developer';
+      } else if (lowerRole.includes('back') || lowerRole.includes('node') || lowerRole.includes('api')) {
+        targetKey = 'Backend Developer';
+      } else if (lowerRole.includes('full') || lowerRole.includes('mern') || lowerRole.includes('mean')) {
+        targetKey = 'Full Stack Developer';
+      } else if (lowerRole.includes('devops') || lowerRole.includes('sre') || lowerRole.includes('platform')) {
+        targetKey = 'DevOps Engineer';
+      } else if (lowerRole.includes('cloud')) {
+        targetKey = 'Cloud Engineer';
+      } else if (lowerRole.includes('data eng') || lowerRole.includes('big data')) {
+        targetKey = 'Data Engineer';
+      } else if (lowerRole.includes('data sci')) {
+        targetKey = 'Data Scientist';
+      } else if (lowerRole.includes('data anal') || lowerRole.includes('bi')) {
+        targetKey = 'Data Analyst';
+      } else if (lowerRole.includes('machine learn') || lowerRole.includes('ml')) {
+        targetKey = 'Machine Learning Engineer';
+      } else if (lowerRole.includes('ai') || lowerRole.includes('deep learn') || lowerRole.includes('nlp')) {
+        targetKey = 'AI Engineer';
+      } else if (lowerRole.includes('qa') || lowerRole.includes('test') || lowerRole.includes('sdet')) {
+        targetKey = 'QA Engineer';
+      } else if (lowerRole.includes('security') || lowerRole.includes('cyber') || lowerRole.includes('pentest')) {
+        targetKey = 'Cybersecurity Engineer';
+      } else if (lowerRole.includes('firmware')) {
+        targetKey = 'Firmware Engineer';
+      } else if (lowerRole.includes('embed')) {
+        targetKey = 'Embedded Systems Engineer';
+      } else if (lowerRole.includes('block') || lowerRole.includes('crypto') || lowerRole.includes('solidity')) {
+        targetKey = 'Blockchain Developer';
+      } else {
+        targetKey = 'Software Engineer';
+      }
+    }
 
     const required = rolePrerequisites[targetKey];
     const normalizedCandidateSkills = candidateSkills

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { api, getErrorMessage } from '../../services/api';
@@ -42,7 +42,9 @@ import {
   Eye,
   EyeOff,
   Smartphone,
-  AlertTriangle
+  AlertTriangle,
+  Search,
+  Plus
 } from 'lucide-react';
 
 type InterviewStage = 'setup' | 'eligibility' | 'aptitude' | 'aptitude-report' | 'camera-check' | 'hr' | 'aborted' | 'report';
@@ -151,39 +153,226 @@ const formatTimer = (totalSec: number) => {
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 };
 
-// Evaluates whether extracted resume skills align with the selected target role
+// Role Catalog with Categorization for Real-Time Autocomplete
+export interface RoleSuggestion {
+  title: string;
+  category: string;
+}
+
+export const POPULAR_TECH_ROLES: RoleSuggestion[] = [
+  // F roles (prioritized for user request: e.g. "if user types F, suggest roles starting with F")
+  { title: 'Frontend Developer', category: 'Frontend' },
+  { title: 'Full Stack Developer', category: 'Full Stack' },
+  { title: 'Flutter Developer', category: 'Mobile' },
+  { title: 'Firmware Engineer', category: 'Embedded' },
+  { title: 'Full Stack Software Engineer', category: 'Full Stack' },
+  { title: 'Fastrack QA Automation Engineer', category: 'QA / SDET' },
+  { title: 'Financial Systems Software Engineer', category: 'FinTech' },
+
+  // Core Software Engineering & Backend
+  { title: 'Backend Developer', category: 'Backend' },
+  { title: 'Software Engineer', category: 'Core SDE' },
+  { title: 'Junior Software Engineer', category: 'Entry SDE' },
+  { title: 'Senior Software Engineer', category: 'Core SDE' },
+  { title: 'Systems Software Engineer', category: 'Systems' },
+  { title: 'API & Microservices Engineer', category: 'Backend' },
+  { title: 'Python Backend Developer', category: 'Backend' },
+  { title: 'Java Spring Boot Developer', category: 'Backend' },
+  { title: 'Node.js Backend Engineer', category: 'Backend' },
+  { title: 'Golang Software Engineer', category: 'Backend' },
+  { title: '.NET Core Developer', category: 'Backend' },
+
+  // Mobile
+  { title: 'Mobile Application Developer', category: 'Mobile' },
+  { title: 'Android Developer', category: 'Mobile' },
+  { title: 'iOS Developer', category: 'Mobile' },
+  { title: 'React Native Developer', category: 'Mobile' },
+
+  // Cloud & DevOps
+  { title: 'DevOps Engineer', category: 'DevOps' },
+  { title: 'Cloud Solutions Architect', category: 'Cloud' },
+  { title: 'Cloud Infrastructure Engineer', category: 'Cloud' },
+  { title: 'AWS Cloud Engineer', category: 'Cloud' },
+  { title: 'Azure Cloud Engineer', category: 'Cloud' },
+  { title: 'Site Reliability Engineer (SRE)', category: 'DevOps' },
+  { title: 'Platform Engineer', category: 'DevOps' },
+
+  // Data & AI / ML
+  { title: 'Data Engineer', category: 'Data' },
+  { title: 'Data Scientist', category: 'AI / Data' },
+  { title: 'Data Analyst', category: 'Data' },
+  { title: 'Machine Learning Engineer', category: 'AI / ML' },
+  { title: 'AI & Deep Learning Engineer', category: 'AI / ML' },
+  { title: 'Generative AI / LLM Engineer', category: 'AI / ML' },
+  { title: 'NLP Engineer', category: 'AI / ML' },
+  { title: 'Computer Vision Engineer', category: 'AI / ML' },
+  { title: 'Big Data Engineer', category: 'Data' },
+  { title: 'Database Administrator (DBA)', category: 'Database' },
+
+  // QA & Security
+  { title: 'QA Automation Engineer / SDET', category: 'QA / SDET' },
+  { title: 'Manual & Performance QA Engineer', category: 'QA' },
+  { title: 'Cybersecurity Analyst / Engineer', category: 'Security' },
+  { title: 'Information Security Engineer', category: 'Security' },
+  { title: 'Penetration Tester / Ethical Hacker', category: 'Security' },
+
+  // Embedded & Specialized
+  { title: 'Embedded Systems Engineer', category: 'Embedded' },
+  { title: 'Blockchain & Smart Contract Developer', category: 'Web3' },
+  { title: 'Game Developer (Unity / Unreal)', category: 'Gaming' },
+  { title: 'UI/UX Front-End Engineer', category: 'Frontend' }
+];
+
+// Helper to highlight matching characters in autocomplete suggestions
+const renderHighlightedRoleTitle = (title: string, query: string) => {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return title;
+  const index = title.toLowerCase().indexOf(cleanQuery.toLowerCase());
+  if (index === -1) return title;
+  const before = title.slice(0, index);
+  const match = title.slice(index, index + cleanQuery.length);
+  const after = title.slice(index + cleanQuery.length);
+  return (
+    <>
+      {before}
+      <span className="text-violet-600 font-bold underline decoration-violet-400 decoration-2 underline-offset-2">{match}</span>
+      {after}
+    </>
+  );
+};
+
+// Evaluates whether extracted resume skills align with the selected target role (supports ANY role dynamically)
 const evaluateRoleEligibility = (role: string, candidateSkills: string[]) => {
   const rolePrerequisites: Record<string, string[]> = {
     'Frontend Developer': ['JavaScript', 'HTML5', 'CSS3', 'React'],
     'Backend Developer': ['Node.js', 'Express', 'SQL', 'REST API'],
     'Full Stack Developer': ['JavaScript', 'React', 'Node.js', 'Database (SQL/NoSQL)'],
-    'Software Engineer': ['Data Structures', 'Algorithms', 'OOP', 'Git']
+    'Software Engineer': ['Data Structures', 'Algorithms', 'OOP', 'Git'],
+    'Flutter Developer': ['Dart', 'Flutter', 'REST API', 'Git'],
+    'Mobile Developer': ['Mobile Development', 'Flutter/React Native/Swift/Kotlin', 'REST API', 'Git'],
+    'Android Developer': ['Kotlin/Java', 'Android', 'REST API', 'Git'],
+    'iOS Developer': ['Swift', 'iOS/SwiftUI', 'REST API', 'Git'],
+    'DevOps Engineer': ['Docker', 'Kubernetes', 'CI/CD', 'Linux'],
+    'Cloud Engineer': ['AWS/Cloud', 'Docker', 'Linux', 'Networking/CI/CD'],
+    'Data Engineer': ['SQL', 'Python', 'ETL/Pipelines', 'Big Data/Database'],
+    'Data Scientist': ['Python', 'SQL', 'Machine Learning', 'Pandas/Statistics'],
+    'Data Analyst': ['SQL', 'Excel/Spreadsheets', 'Power BI/Tableau', 'Data Analysis'],
+    'Machine Learning Engineer': ['Python', 'Machine Learning', 'Deep Learning', 'PyTorch/TensorFlow'],
+    'AI Engineer': ['Python', 'Machine Learning', 'Deep Learning', 'AI/LLMs'],
+    'QA Engineer': ['Automation Testing', 'Selenium/Cypress', 'Test Cases', 'Git'],
+    'Cybersecurity Engineer': ['Network Security', 'Linux', 'Vulnerability Assessment', 'Cryptography'],
+    'Embedded Systems Engineer': ['C/C++', 'Embedded Systems', 'Operating Systems', 'Git'],
+    'Firmware Engineer': ['C/C++', 'Embedded Systems', 'Microcontrollers', 'Git'],
+    'Blockchain Developer': ['Solidity', 'Smart Contracts', 'Web3', 'JavaScript']
   };
 
   const requirementAliases: Record<string, string[]> = {
     'JavaScript': ['javascript', 'js', 'ecmascript', 'es6', 'typescript', 'ts'],
-    'HTML5': ['html5', 'html'],
-    'CSS3': ['css3', 'css', 'tailwind css', 'tailwindcss', 'scss', 'sass', 'bootstrap'],
-    'React': ['react', 'react.js', 'reactjs', 'next.js', 'nextjs'],
-    'Node.js': ['node.js', 'nodejs', 'node'],
-    'Express': ['express', 'express.js', 'expressjs'],
-    'SQL': ['sql', 'mysql', 'postgresql', 'postgres', 'sqlite', 'oracle', 'mssql'],
-    'REST API': ['rest api', 'rest apis', 'restful api', 'restful apis', 'restful', 'rest', 'graphql'],
+    'HTML5': ['html5', 'html', 'responsive design', 'web development'],
+    'CSS3': ['css3', 'css', 'tailwind css', 'tailwindcss', 'tailwind', 'scss', 'sass', 'bootstrap', 'material-ui', 'mui'],
+    'React': ['react', 'react.js', 'reactjs', 'next.js', 'nextjs', 'redux', 'frontend', 'ui/ux'],
+    'Node.js': ['node.js', 'nodejs', 'node', 'express', 'nestjs', 'backend'],
+    'Express': ['express', 'express.js', 'expressjs', 'koa', 'fastify'],
+    'SQL': ['sql', 'mysql', 'postgresql', 'postgres', 'sqlite', 'oracle', 'mssql', 'mariadb'],
+    'REST API': ['rest api', 'rest apis', 'restful api', 'restful apis', 'restful', 'rest', 'graphql', 'web services', 'apis', 'api'],
     'Database (SQL/NoSQL)': [
       'database', 'databases', 'dbms', 'sql', 'nosql', 'mongodb', 'mongodb atlas',
-      'mysql', 'postgresql', 'postgres', 'sqlite', 'redis', 'firebase', 'dynamodb', 'oracle'
+      'mysql', 'postgresql', 'postgres', 'sqlite', 'redis', 'firebase', 'firestore', 'dynamodb', 'oracle', 'supabase'
     ],
     'Data Structures': ['data structures', 'data structure', 'dsa', 'data structures and algorithms'],
-    'Algorithms': ['algorithms', 'algorithm', 'dsa', 'data structures and algorithms'],
-    'OOP': ['oop', 'oops', 'object oriented programming', 'object-oriented programming'],
-    'Git': ['git', 'github', 'gitlab', 'version control']
+    'Algorithms': ['algorithms', 'algorithm', 'dsa', 'data structures and algorithms', 'problem solving'],
+    'OOP': ['oop', 'oops', 'object oriented programming', 'object-oriented programming', 'system design'],
+    'Git': ['git', 'github', 'gitlab', 'version control', 'bitbucket'],
+    'Dart': ['dart', 'flutter'],
+    'Flutter': ['flutter', 'dart', 'mobile app development', 'cross-platform'],
+    'Mobile Development': ['mobile development', 'mobile app development', 'flutter', 'react native', 'android', 'ios', 'swift', 'kotlin'],
+    'Flutter/React Native/Swift/Kotlin': ['flutter', 'react native', 'swift', 'swiftui', 'kotlin', 'dart', 'android', 'ios'],
+    'Kotlin/Java': ['kotlin', 'java', 'android studio', 'android'],
+    'Android': ['android', 'android studio', 'kotlin', 'java'],
+    'Swift': ['swift', 'swiftui', 'xcode', 'objective-c'],
+    'iOS/SwiftUI': ['ios', 'swiftui', 'swift', 'xcode'],
+    'Docker': ['docker', 'containers', 'containerization'],
+    'Kubernetes': ['kubernetes', 'k8s', 'orchestration', 'helm'],
+    'CI/CD': ['ci/cd', 'github actions', 'gitlab ci', 'jenkins', 'automation', 'devops'],
+    'Linux': ['linux', 'unix', 'ubuntu', 'bash', 'shell', 'powershell'],
+    'AWS/Cloud': ['aws', 'amazon web services', 'azure', 'gcp', 'google cloud', 'cloud'],
+    'Networking/CI/CD': ['networking', 'computer networks', 'ci/cd', 'github actions', 'jenkins', 'terraform'],
+    'ETL/Pipelines': ['etl', 'data pipelines', 'airflow', 'spark', 'pyspark', 'kafka', 'data pipeline'],
+    'Big Data/Database': ['big data', 'hadoop', 'spark', 'kafka', 'sql', 'snowflake', 'databricks', 'bigquery', 'mongodb', 'postgresql'],
+    'Python': ['python', 'pandas', 'numpy', 'django', 'flask', 'fastapi'],
+    'Machine Learning': ['machine learning', 'ml', 'scikit-learn', 'deep learning', 'data science', 'ai'],
+    'Pandas/Statistics': ['pandas', 'numpy', 'scipy', 'statistics', 'matplotlib', 'seaborn', 'data analysis'],
+    'Excel/Spreadsheets': ['excel', 'spreadsheets', 'google sheets', 'data analysis'],
+    'Power BI/Tableau': ['power bi', 'tableau', 'data visualization', 'dashboards', 'bi tools'],
+    'Data Analysis': ['data analysis', 'data analytics', 'sql', 'pandas', 'excel', 'tableau', 'power bi'],
+    'Deep Learning': ['deep learning', 'neural networks', 'cnn', 'rnn', 'transformers', 'pytorch', 'tensorflow', 'keras'],
+    'PyTorch/TensorFlow': ['pytorch', 'tensorflow', 'keras', 'hugging face', 'opencv'],
+    'AI/LLMs': ['ai', 'artificial intelligence', 'genai', 'generative ai', 'llms', 'nlp', 'langchain'],
+    'Automation Testing': ['automation testing', 'testing', 'qa', 'test automation', 'selenium', 'cypress', 'playwright', 'unit testing'],
+    'Selenium/Cypress': ['selenium', 'cypress', 'playwright', 'puppeteer', 'jest', 'junit', 'vitest'],
+    'Test Cases': ['test cases', 'qa', 'manual testing', 'integration testing', 'e2e testing', 'unit testing', 'test plans'],
+    'Network Security': ['network security', 'cybersecurity', 'firewalls', 'wireshark', 'tcp/ip', 'information security'],
+    'Vulnerability Assessment': ['vulnerability assessment', 'penetration testing', 'ethical hacking', 'owasp', 'burp suite', 'soc'],
+    'Cryptography': ['cryptography', 'ssl/tls', 'encryption', 'security protocols', 'oauth', 'jwt'],
+    'C/C++': ['c', 'c++', 'embedded c', 'c/c++'],
+    'Embedded Systems': ['embedded systems', 'embedded', 'rtos', 'microcontrollers', 'arduino', 'iot', 'hardware'],
+    'Microcontrollers': ['microcontrollers', 'arduino', 'arm', 'embedded systems', 'sensors', 'iot'],
+    'Operating Systems': ['operating systems', 'os', 'linux', 'rtos', 'concurrency'],
+    'Solidity': ['solidity', 'smart contracts', 'ethereum', 'evm'],
+    'Smart Contracts': ['smart contracts', 'solidity', 'web3', 'ethereum'],
+    'Web3': ['web3', 'web3.js', 'ethers.js', 'blockchain', 'dapps', 'crypto']
   };
 
-  const targetKey = Object.keys(rolePrerequisites).find(k =>
-    role.toLowerCase().includes(k.toLowerCase())
-  ) || 'Software Engineer';
+  const lowerRole = role.toLowerCase().trim();
+  let targetKey = Object.keys(rolePrerequisites).find(k =>
+    lowerRole.includes(k.toLowerCase()) || k.toLowerCase().includes(lowerRole)
+  );
 
-  const required = rolePrerequisites[targetKey];
+  if (!targetKey) {
+    if (lowerRole.includes('front') || lowerRole.includes('react') || lowerRole.includes('ui') || lowerRole.includes('web')) {
+      targetKey = 'Frontend Developer';
+    } else if (lowerRole.includes('flutter')) {
+      targetKey = 'Flutter Developer';
+    } else if (lowerRole.includes('android')) {
+      targetKey = 'Android Developer';
+    } else if (lowerRole.includes('ios') || lowerRole.includes('swift')) {
+      targetKey = 'iOS Developer';
+    } else if (lowerRole.includes('mobile')) {
+      targetKey = 'Mobile Developer';
+    } else if (lowerRole.includes('back') || lowerRole.includes('node') || lowerRole.includes('api')) {
+      targetKey = 'Backend Developer';
+    } else if (lowerRole.includes('full') || lowerRole.includes('mern') || lowerRole.includes('mean')) {
+      targetKey = 'Full Stack Developer';
+    } else if (lowerRole.includes('devops') || lowerRole.includes('sre') || lowerRole.includes('platform')) {
+      targetKey = 'DevOps Engineer';
+    } else if (lowerRole.includes('cloud')) {
+      targetKey = 'Cloud Engineer';
+    } else if (lowerRole.includes('data eng') || lowerRole.includes('big data')) {
+      targetKey = 'Data Engineer';
+    } else if (lowerRole.includes('data sci')) {
+      targetKey = 'Data Scientist';
+    } else if (lowerRole.includes('data anal') || lowerRole.includes('bi')) {
+      targetKey = 'Data Analyst';
+    } else if (lowerRole.includes('machine learn') || lowerRole.includes('ml')) {
+      targetKey = 'Machine Learning Engineer';
+    } else if (lowerRole.includes('ai') || lowerRole.includes('deep learn') || lowerRole.includes('nlp')) {
+      targetKey = 'AI Engineer';
+    } else if (lowerRole.includes('qa') || lowerRole.includes('test') || lowerRole.includes('sdet')) {
+      targetKey = 'QA Engineer';
+    } else if (lowerRole.includes('security') || lowerRole.includes('cyber') || lowerRole.includes('pentest')) {
+      targetKey = 'Cybersecurity Engineer';
+    } else if (lowerRole.includes('firmware')) {
+      targetKey = 'Firmware Engineer';
+    } else if (lowerRole.includes('embed')) {
+      targetKey = 'Embedded Systems Engineer';
+    } else if (lowerRole.includes('block') || lowerRole.includes('crypto') || lowerRole.includes('solidity')) {
+      targetKey = 'Blockchain Developer';
+    } else {
+      targetKey = 'Software Engineer';
+    }
+  }
+
+  const required = rolePrerequisites[targetKey] || ['Data Structures', 'Algorithms', 'OOP', 'Git'];
   const normalizedSkills = candidateSkills.map(s => s.toLowerCase().trim()).filter(Boolean);
 
   const skillMatches = (reqName: string) => {
@@ -227,6 +416,140 @@ const evaluateRoleEligibility = (role: string, candidateSkills: string[]) => {
   };
 };
 
+// Comprehensive Tech Skills Catalog for Client-Side Extraction & Matching
+const CLIENT_SKILLS_CATALOG = [
+  // Programming Languages
+  'JavaScript', 'TypeScript', 'Python', 'Java', 'C', 'C++', 'C#', '.NET', 'ASP.NET', 'ASP.NET Core',
+  'Go', 'Golang', 'Rust', 'PHP', 'Ruby', 'Swift', 'Kotlin', 'Dart', 'Flutter', 'Scala', 'R',
+  'Solidity', 'SQL', 'HTML5', 'HTML', 'CSS3', 'CSS', 'Bash', 'Shell', 'PowerShell',
+
+  // Frontend Frameworks & Libraries
+  'React', 'React.js', 'ReactJS', 'Next.js', 'NextJS', 'Angular', 'AngularJS', 'Vue.js', 'VueJS', 'Vue',
+  'Svelte', 'SvelteKit', 'Redux', 'Redux Toolkit', 'RTK', 'Zustand', 'MobX', 'Tailwind CSS', 'TailwindCSS',
+  'Tailwind', 'Bootstrap', 'Material-UI', 'MUI', 'Chakra UI', 'Sass', 'SCSS', 'Webpack', 'Vite',
+
+  // Backend & APIs
+  'Node.js', 'NodeJS', 'Express', 'Express.js', 'ExpressJS', 'NestJS', 'Nest.js', 'Spring Boot', 'Spring',
+  'Django', 'FastAPI', 'Flask', 'Laravel', 'REST API', 'REST APIs', 'RESTful API', 'RESTful APIs',
+  'RESTful', 'GraphQL', 'WebSockets', 'gRPC', 'Microservices', 'Kafka', 'RabbitMQ', 'Celery',
+
+  // Databases & ORMs
+  'MongoDB', 'MongoDB Atlas', 'PostgreSQL', 'Postgres', 'MySQL', 'Redis', 'Firebase', 'Firestore',
+  'SQLite', 'Oracle', 'DynamoDB', 'MariaDB', 'Supabase', 'Prisma', 'Mongoose', 'TypeORM',
+
+  // Cloud & DevOps
+  'Docker', 'Kubernetes', 'K8s', 'AWS', 'Amazon Web Services', 'Azure', 'GCP', 'Google Cloud',
+  'CI/CD', 'GitHub Actions', 'GitLab CI', 'Jenkins', 'Terraform', 'Linux', 'Ubuntu', 'Nginx',
+  'Git', 'GitHub', 'GitLab', 'Bitbucket',
+
+  // Mobile
+  'React Native', 'Android', 'iOS', 'SwiftUI', 'Android Studio', 'Xcode',
+
+  // Testing & QA
+  'Jest', 'Mocha', 'Cypress', 'Playwright', 'Selenium', 'JUnit', 'TestNG', 'Vitest', 'Postman',
+  'Automation Testing', 'Manual Testing', 'Unit Testing', 'Integration Testing',
+
+  // Data Science, AI & Machine Learning
+  'Machine Learning', 'Deep Learning', 'Artificial Intelligence', 'AI', 'Generative AI', 'GenAI', 'LLMs',
+  'NLP', 'Computer Vision', 'OpenCV', 'PyTorch', 'TensorFlow', 'Keras', 'Scikit-Learn', 'Pandas', 'NumPy',
+  'ETL', 'Spark', 'Hadoop', 'Tableau', 'Power BI', 'Excel',
+
+  // CS Fundamentals & Systems
+  'Data Structures', 'Data Structure', 'Algorithms', 'DSA', 'Object-Oriented Programming', 'Object Oriented Programming',
+  'OOP', 'OOPS', 'System Design', 'DBMS', 'Operating Systems', 'Computer Networks', 'Embedded Systems', 'Microcontrollers',
+
+  // Cybersecurity
+  'Cybersecurity', 'Network Security', 'Ethical Hacking', 'Penetration Testing', 'Cryptography', 'OWASP', 'JWT', 'OAuth',
+
+  // Tools & Methodologies
+  'VS Code', 'Visual Studio', 'Jira', 'Agile', 'Scrum', 'Figma'
+];
+
+/**
+ * Resilient Client-Side Resume Text & Skill Extractor
+ * Reads file directly in browser memory (guarantees instant zero-network parsing)
+ */
+async function extractClientSkillsFromFile(file: File): Promise<{ rawText: string; skills: string[] }> {
+  let text = '';
+
+  try {
+    const isTxt = file.name.endsWith('.txt') || file.type.includes('text');
+    if (isTxt) {
+      text = await file.text();
+    } else {
+      const arrayBuffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+
+      // Convert bytes to string safely in chunks
+      let rawStr = '';
+      const chunkSize = 16384;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        rawStr += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      }
+
+      if (file.name.toLowerCase().endsWith('.pdf') || rawStr.startsWith('%PDF')) {
+        const textParts: string[] = [];
+        const btMatches = rawStr.match(/BT[\s\S]*?ET/g) || [];
+        for (const block of btMatches) {
+          const tjMatches = block.match(/\((?:[^()\\]|\\.)*\)\s*(?:Tj|'|")/g) || [];
+          for (const m of tjMatches) {
+            const clean = m.replace(/^\(/, '').replace(/\)\s*(?:Tj|'|")$/, '').replace(/\\([()\\])/g, '$1').trim();
+            if (clean) textParts.push(clean);
+          }
+          const arrMatches = block.match(/\[(.*?)\]\s*TJ/g) || [];
+          for (const m of arrMatches) {
+            const sub = m.match(/\((?:[^()\\]|\\.)*\)/g) || [];
+            const joined = sub.map(s => s.slice(1, -1).replace(/\\([()\\])/g, '$1')).join('');
+            if (joined.trim()) textParts.push(joined.trim());
+          }
+        }
+        const tokens = rawStr.match(/[A-Za-z0-9+#.\-_/]{2,}/g) || [];
+        text = [...textParts, ...tokens].join(' ');
+      } else if (file.name.toLowerCase().match(/\.(docx|doc)$/)) {
+        const wtMatches = rawStr.match(/<w:t[^>]*>(.*?)<\/w:t>/g) || [];
+        const xmlParts = wtMatches.map(t => t.replace(/<[^>]+>/g, '').trim()).filter(Boolean);
+        const tokens = rawStr.match(/[A-Za-z0-9+#.\-_/]{2,}/g) || [];
+        text = [...xmlParts, ...tokens].join(' ');
+      } else {
+        text = rawStr.replace(/[^\x20-\x7E\r\n\t]/g, ' ');
+      }
+    }
+  } catch (readErr) {
+    console.warn('Direct file read error, falling back to basic token extraction:', readErr);
+  }
+
+  const foundSkills = new Set<string>();
+
+  for (const skill of CLIENT_SKILLS_CATALOG) {
+    const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(?<![a-zA-Z0-9+.#])${escaped}(?![a-zA-Z0-9+.#])`, 'i');
+    if (regex.test(text)) {
+      foundSkills.add(skill);
+    }
+  }
+
+  // Also parse explicit lines like "Skills: React, Node, Python"
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  for (const line of lines) {
+    if (/(?:technical\s+)?skills|tech\s+stack|technologies|languages/i.test(line) && line.includes(':')) {
+      const content = line.split(':')[1] || '';
+      const parts = content.split(/[,|•;/]+/);
+      for (const p of parts) {
+        const clean = p.trim().replace(/^[-•*#\s]+/, '').trim();
+        if (clean.length >= 2 && clean.length <= 30 && !/^\d+$/.test(clean)) {
+          const match = CLIENT_SKILLS_CATALOG.find(s => s.toLowerCase() === clean.toLowerCase());
+          foundSkills.add(match || clean);
+        }
+      }
+    }
+  }
+
+  return {
+    rawText: text,
+    skills: Array.from(foundSkills)
+  };
+}
+
 export const MockInterviewPage: React.FC = () => {
   const { isAuthenticated, openAuthModal, getGuestDraft, saveGuestDraft } = useAuth();
   const navigate = useNavigate();
@@ -240,6 +563,77 @@ export const MockInterviewPage: React.FC = () => {
   const [difficulty, setDifficulty] = useState('Fresher');
   const [isLoading, setIsLoading] = useState(false);
 
+  // Target Engineering Role Interactive Autocomplete State
+  const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
+  const [highlightedRoleIndex, setHighlightedRoleIndex] = useState(-1);
+  const roleDropdownRef = useRef<HTMLDivElement | null>(null);
+  const roleInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Filter role suggestions with strict prefix-first prioritization
+  // (e.g. if user types "F", roles starting with "F" like Frontend, Full Stack, Flutter appear first)
+  const filteredRoles = useMemo<RoleSuggestion[]>(() => {
+    const query = targetRole.trim().toLowerCase();
+    if (!query) {
+      return POPULAR_TECH_ROLES.slice(0, 8);
+    }
+    // 1. Roles whose title begins with typed query
+    const startsWith = POPULAR_TECH_ROLES.filter(r =>
+      r.title.toLowerCase().startsWith(query)
+    );
+    // 2. Roles where any word starts with query
+    const wordStartsWith = POPULAR_TECH_ROLES.filter(r =>
+      !r.title.toLowerCase().startsWith(query) &&
+      r.title.toLowerCase().split(/\s+/).some(w => w.startsWith(query))
+    );
+    // 3. Roles containing query anywhere
+    const contains = POPULAR_TECH_ROLES.filter(r =>
+      !r.title.toLowerCase().startsWith(query) &&
+      !r.title.toLowerCase().split(/\s+/).some(w => w.startsWith(query)) &&
+      r.title.toLowerCase().includes(query)
+    );
+    return [...startsWith, ...wordStartsWith, ...contains].slice(0, 10);
+  }, [targetRole]);
+
+  // Click outside listener for role autocomplete dropdown
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        roleDropdownRef.current &&
+        !roleDropdownRef.current.contains(e.target as Node) &&
+        roleInputRef.current &&
+        !roleInputRef.current.contains(e.target as Node)
+      ) {
+        setIsRoleDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleRoleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isRoleDropdownOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      setIsRoleDropdownOpen(true);
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedRoleIndex(prev => (prev < filteredRoles.length - 1 ? prev + 1 : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedRoleIndex(prev => (prev > 0 ? prev - 1 : filteredRoles.length - 1));
+    } else if (e.key === 'Enter') {
+      if (highlightedRoleIndex >= 0 && highlightedRoleIndex < filteredRoles.length) {
+        e.preventDefault();
+        setTargetRole(filteredRoles[highlightedRoleIndex].title);
+        setIsRoleDropdownOpen(false);
+      } else {
+        setIsRoleDropdownOpen(false);
+      }
+    } else if (e.key === 'Escape') {
+      setIsRoleDropdownOpen(false);
+    }
+  };
+
   // Resume Attachment State (mandatory before starting; skills extracted solely from resume)
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [resumeFileName, setResumeFileName] = useState<string | null>(null);
@@ -251,6 +645,23 @@ export const MockInterviewPage: React.FC = () => {
   const [resumeText, setResumeText] = useState<string>('');
   const [resumeProjects, setResumeProjects] = useState<Array<{ title: string; description?: string; technologies?: string[] }>>([]);
   const resumeInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Manual skill adjustments
+  const [manualSkillText, setManualSkillText] = useState('');
+  const [showAddSkillInput, setShowAddSkillInput] = useState(false);
+
+  const handleAddManualSkill = () => {
+    const clean = manualSkillText.trim();
+    if (clean && !extractedSkills.some(s => s.toLowerCase() === clean.toLowerCase())) {
+      setExtractedSkills(prev => [...prev, clean]);
+      setManualSkillText('');
+      setShowAddSkillInput(false);
+    }
+  };
+
+  const handleRemoveSkill = (skillToRemove: string) => {
+    setExtractedSkills(prev => prev.filter(s => s !== skillToRemove));
+  };
 
   // Round 1: Eligibility Data
   const [eligibilityData, setEligibilityData] = useState<any>(null);
@@ -862,7 +1273,7 @@ export const MockInterviewPage: React.FC = () => {
     }
   };
 
-  // Resume File Upload & Parsing Handler (Extracts skills strictly from attached resume)
+  // Resume File Upload & Parsing Handler (Extracts skills strictly from attached resume with instant client-side + server dual-engine)
   const handleResumeUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -878,77 +1289,88 @@ export const MockInterviewPage: React.FC = () => {
     setCandidateName(null);
     setEligibilityData(null);
 
-    const formData = new FormData();
-    formData.append('resumeFile', file);
+    // 1. Instant in-memory client extraction (Guarantees zero-network reliability)
+    let clientSkills: string[] = [];
+    let clientRawText = '';
+    try {
+      const clientResult = await extractClientSkillsFromFile(file);
+      clientSkills = clientResult.skills;
+      clientRawText = clientResult.rawText;
+    } catch (clientErr) {
+      console.warn('Client resume preview extraction:', clientErr);
+    }
+
+    // 2. Server-side deep parsing (if backend is active)
+    let serverSkills: string[] = [];
+    let serverProjects: Array<{ title: string; description?: string; technologies?: string[] }> = [];
+    let serverRawText = '';
+    let serverCandidateName: string | null = null;
 
     try {
+      const formData = new FormData();
+      formData.append('resumeFile', file);
+
       let res;
       try {
-        res = await api.post('/tailor-resume/upload-parse', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
+        res = await api.post('/tailor-resume/upload-parse', formData);
       } catch {
-        res = await api.post('/resumes/upload-parse', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
+        res = await api.post('/resumes/upload-parse', formData);
       }
 
-      if (res.data?.success) {
+      if (res?.data?.success) {
         const parsed = res.data.data;
+        serverSkills = Array.isArray(res.data.extractedSkills) ? res.data.extractedSkills : [];
+        serverProjects = Array.isArray(res.data.authenticProjects) ? res.data.authenticProjects : [];
+        serverRawText = res.data?.rawText || '';
 
-        // Strictly use skills authentically extracted from the resume (never baseline/dummy fallbacks)
-        const serverAuthenticSkills: string[] = Array.isArray(res.data.extractedSkills)
-          ? res.data.extractedSkills
-          : [];
+        const structuredSkills: string[] = [
+          ...(parsed?.skills?.programmingLanguages || []),
+          ...(parsed?.skills?.frameworks || []),
+          ...(parsed?.skills?.libraries || []),
+          ...(parsed?.skills?.databases || []),
+          ...(parsed?.skills?.tools || []),
+          ...(parsed?.skills?.cloud || []),
+          ...(parsed?.skills?.otherTechnologies || [])
+        ];
+        serverSkills.push(...structuredSkills);
 
-        const authenticProjectsList: Array<{ title: string; description?: string; technologies?: string[] }> =
-          Array.isArray(res.data.authenticProjects)
-            ? res.data.authenticProjects
-            : [];
-
-        const rawSkills = [...serverAuthenticSkills];
-        authenticProjectsList.forEach(p => {
+        serverProjects.forEach(p => {
           if (Array.isArray(p.technologies)) {
-            rawSkills.push(...p.technologies);
+            serverSkills.push(...p.technologies);
           }
         });
 
-        const uniqueSkills = Array.from(
-          new Set(rawSkills.map(s => String(s).trim()).filter(Boolean))
-        );
-
-        setExtractedSkills(uniqueSkills);
-        setResumeProjects(authenticProjectsList);
-
-        if (res.data?.rawText) {
-          setResumeText(res.data.rawText);
-        }
-
         if (parsed?.personalInfo?.fullName && parsed.personalInfo.fullName !== 'Candidate Name') {
-          setCandidateName(parsed.personalInfo.fullName);
+          serverCandidateName = parsed.personalInfo.fullName;
         }
-
-        if (uniqueSkills.length > 0) {
-          setResumeParseSuccess(`✅ Extracted ${uniqueSkills.length} verified skill${uniqueSkills.length === 1 ? '' : 's'} solely from "${file.name}"`);
-        } else {
-          setResumeParseSuccess(`ℹ️ Attached "${file.name}", but 0 technical role skills were detected inside this document.`);
-        }
-      } else {
-        throw new Error(res.data?.error || 'Resume parsing failed');
       }
-    } catch (err: any) {
-      console.warn('Resume server parse failed:', err);
-      setExtractedSkills([]);
-      setResumeProjects([]);
-      setResumeFile(null);
-      setResumeFileName(null);
-      if (resumeInputRef.current) {
-        resumeInputRef.current.value = '';
-      }
-      setResumeParseError(`Could not parse "${file.name}". Please upload a valid text-based PDF or DOCX resume.`);
-    } finally {
-      setIsParsingResume(false);
+    } catch (serverErr) {
+      console.warn('Backend parser offline/unreachable, using resilient client extraction:', serverErr);
     }
+
+    // 3. Merge uniquely detected skills from both engines
+    const combined = [...clientSkills, ...serverSkills];
+    const uniqueSkills = Array.from(
+      new Set(combined.map(s => String(s).trim()).filter(Boolean))
+    );
+
+    const finalRawText = serverRawText || clientRawText;
+
+    setResumeProjects(serverProjects);
+    if (finalRawText) setResumeText(finalRawText);
+    if (serverCandidateName) setCandidateName(serverCandidateName);
+
+    if (uniqueSkills.length > 0) {
+      setExtractedSkills(uniqueSkills);
+      setResumeParseSuccess(`✅ Extracted ${uniqueSkills.length} verified technical skill${uniqueSkills.length === 1 ? '' : 's'} from "${file.name}"`);
+      setResumeParseError(null);
+    } else {
+      setExtractedSkills([]);
+      setResumeParseSuccess(`ℹ️ Attached "${file.name}", but 0 technical skills were automatically identified. You can add your skills below or attach a text-based resume.`);
+      setResumeParseError(null);
+    }
+
+    setIsParsingResume(false);
   };
 
   // Step 1: Start Interview -> Eligibility Check (Mandatory Resume + Strict Role Alignment)
@@ -1962,18 +2384,107 @@ export const MockInterviewPage: React.FC = () => {
           <h2 className="text-xl font-bold text-slate-900 mb-6">Select Target Engineering Role & Experience</h2>
 
           <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Target Engineering Role</label>
-              <select
-                value={targetRole}
-                onChange={e => setTargetRole(e.target.value)}
-                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-brand-500 shadow-xs"
-              >
-                <option value="Full Stack Developer">Full Stack Developer (React / Node.js / TypeScript)</option>
-                <option value="Frontend Developer">Frontend React / Next.js Engineer</option>
-                <option value="Backend Developer">Backend Node.js / Python / Cloud Developer</option>
-                <option value="Software Engineer">Software Engineer (General SDE / Systems)</option>
-              </select>
+            {/* Interactive Target Engineering Role with Real-Time Typeahead Autocomplete */}
+            <div className="relative">
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700">Target Engineering Role</label>
+                <span className="text-[11px] text-brand-600 font-medium">Type any role or select suggestion</span>
+              </div>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <Search className="w-4 h-4 text-brand-500" />
+                </div>
+                <input
+                  ref={roleInputRef}
+                  type="text"
+                  value={targetRole}
+                  onChange={e => {
+                    setTargetRole(e.target.value);
+                    setIsRoleDropdownOpen(true);
+                    setHighlightedRoleIndex(-1);
+                  }}
+                  onFocus={() => setIsRoleDropdownOpen(true)}
+                  onKeyDown={handleRoleKeyDown}
+                  placeholder="Type role (e.g. Frontend, Flutter, Full Stack, DevOps...)"
+                  className="w-full pl-10 pr-16 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-400/40 focus:border-brand-500 shadow-xs transition-all font-medium"
+                />
+                <div className="absolute inset-y-0 right-0 pr-2 flex items-center gap-1">
+                  {targetRole && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetRole('');
+                        setIsRoleDropdownOpen(true);
+                        setHighlightedRoleIndex(-1);
+                        if (roleInputRef.current) roleInputRef.current.focus();
+                      }}
+                      className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+                      title="Clear typed role"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRoleDropdownOpen(!isRoleDropdownOpen);
+                      if (roleInputRef.current) roleInputRef.current.focus();
+                    }}
+                    className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+                    title="Toggle role suggestions"
+                  >
+                    <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isRoleDropdownOpen ? 'rotate-180 text-brand-600' : ''}`} />
+                  </button>
+                </div>
+
+                {/* Autocomplete Suggestions Dropdown Menu */}
+                {isRoleDropdownOpen && filteredRoles.length > 0 && (
+                  <div
+                    ref={roleDropdownRef}
+                    className="absolute z-50 left-0 right-0 mt-1.5 max-h-64 overflow-y-auto bg-white/95 backdrop-blur-md border border-purple-100 rounded-2xl shadow-xl shadow-brand-500/10 py-1.5 divide-y divide-slate-100/80 animate-in fade-in slide-in-from-top-1 duration-150"
+                  >
+                    <div className="px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                      <span>{targetRole.trim() ? `Suggestions for "${targetRole.trim()}"` : 'Popular Roles (Type to filter)'}</span>
+                      <span className="text-[10px] text-brand-600 font-semibold">{filteredRoles.length} matches</span>
+                    </div>
+                    {filteredRoles.map((role: RoleSuggestion, idx: number) => {
+                      const isSelected = targetRole.toLowerCase() === role.title.toLowerCase();
+                      const isHighlighted = highlightedRoleIndex === idx;
+                      return (
+                        <div
+                          key={role.title}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setTargetRole(role.title);
+                            setIsRoleDropdownOpen(false);
+                          }}
+                          onMouseEnter={() => setHighlightedRoleIndex(idx)}
+                          className={`px-3.5 py-2 cursor-pointer flex items-center justify-between text-xs transition-colors ${
+                            isHighlighted || isSelected
+                              ? 'bg-brand-50 text-brand-900 font-semibold'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <div className={`w-1.5 h-1.5 rounded-full ${isHighlighted || isSelected ? 'bg-brand-600' : 'bg-slate-300'}`} />
+                            <span>
+                              {renderHighlightedRoleTitle(role.title, targetRole)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium border border-slate-200/60">
+                              {role.category}
+                            </span>
+                            {isSelected && (
+                              <Check className="w-3.5 h-3.5 text-brand-600" />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div>
@@ -2089,16 +2600,126 @@ export const MockInterviewPage: React.FC = () => {
                 </div>
                 {resumeFileName && !isParsingResume ? (
                   extractedSkills.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2.5 bg-slate-50 rounded-xl border border-slate-200">
-                      {extractedSkills.map((sk, idx) => (
-                        <Badge key={idx} variant="primary" size="sm">
-                          {sk}
-                        </Badge>
-                      ))}
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5 max-h-32 overflow-y-auto p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                        {extractedSkills.map((sk, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-50 text-brand-900 border border-brand-200 text-xs font-semibold shadow-xs"
+                          >
+                            <span>{sk}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSkill(sk)}
+                              className="text-brand-400 hover:text-rose-600 font-bold ml-0.5 text-xs transition-colors"
+                              title={`Remove ${sk}`}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        ))}
+                        {showAddSkillInput ? (
+                          <div className="inline-flex items-center gap-1">
+                            <input
+                              type="text"
+                              value={manualSkillText}
+                              onChange={e => setManualSkillText(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddManualSkill();
+                                } else if (e.key === 'Escape') {
+                                  setShowAddSkillInput(false);
+                                  setManualSkillText('');
+                                }
+                              }}
+                              placeholder="Type skill & press Enter..."
+                              autoFocus
+                              className="text-xs px-2.5 py-1 rounded-lg border border-brand-300 focus:outline-none focus:ring-1 focus:ring-brand-500 bg-white text-slate-800"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddManualSkill}
+                              className="px-2.5 py-1 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700"
+                            >
+                              Add
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowAddSkillInput(false);
+                                setManualSkillText('');
+                              }}
+                              className="text-xs text-slate-400 hover:text-slate-600 px-1 font-bold"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setShowAddSkillInput(true)}
+                            className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg border border-dashed border-brand-300 text-brand-600 hover:bg-brand-50 font-medium transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Skill</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : (
-                    <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800">
-                      {resumeParseSuccess || '0 skills detected in this resume. Role prerequisite check will require matching skills.'}
+                    <div className="space-y-2">
+                      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800 flex items-center justify-between">
+                        <span>{resumeParseSuccess || '0 skills detected. You can add your skills below to proceed.'}</span>
+                        {!showAddSkillInput && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAddSkillInput(true)}
+                            className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-brand-600 text-white font-bold hover:bg-brand-700 transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Skill</span>
+                          </button>
+                        )}
+                      </div>
+                      {showAddSkillInput && (
+                        <div className="inline-flex items-center gap-1.5 p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                          <input
+                            type="text"
+                            value={manualSkillText}
+                            onChange={e => setManualSkillText(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddManualSkill();
+                              } else if (e.key === 'Escape') {
+                                setShowAddSkillInput(false);
+                                setManualSkillText('');
+                              }
+                            }}
+                            placeholder="e.g. React, Node.js, Python..."
+                            autoFocus
+                            className="text-xs px-2.5 py-1 rounded-lg border border-brand-300 focus:outline-none focus:ring-1 focus:ring-brand-500 bg-white text-slate-800 flex-1"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleAddManualSkill}
+                            className="px-3 py-1 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700"
+                          >
+                            Add
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAddSkillInput(false);
+                              setManualSkillText('');
+                            }}
+                            className="text-xs text-slate-400 hover:text-slate-600 px-1 font-bold"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )
                 ) : (

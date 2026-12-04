@@ -21,12 +21,24 @@ export class TailorController {
       const parsedResume = ParserService.parseFullResume(extractedText, req.file.originalname);
       const sectionData = ParserService.parseSectionsFromText(extractedText);
 
+      // Merge all uniquely detected skills from both structured parser and section parser
+      const allExtractedSkills = Array.from(new Set([
+        ...sectionData.extractedSkills,
+        ...(parsedResume.skills?.programmingLanguages || []),
+        ...(parsedResume.skills?.frameworks || []),
+        ...(parsedResume.skills?.libraries || []),
+        ...(parsedResume.skills?.databases || []),
+        ...(parsedResume.skills?.tools || []),
+        ...(parsedResume.skills?.cloud || []),
+        ...(parsedResume.skills?.otherTechnologies || [])
+      ].map(s => String(s).trim()).filter(Boolean)));
+
       res.status(200).json({
         success: true,
         message: 'Resume file parsed successfully.',
         data: parsedResume,
         rawText: extractedText,
-        extractedSkills: sectionData.extractedSkills,
+        extractedSkills: allExtractedSkills,
         authenticProjects: sectionData.authenticProjects
       });
     } catch (error: any) {

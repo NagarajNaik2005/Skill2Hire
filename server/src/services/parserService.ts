@@ -3,27 +3,104 @@ import mammoth from 'mammoth';
 
 export class ParserService {
   /**
-   * Safely extract raw text from PDF or DOCX buffer
+   * Safely extract raw text from PDF, DOCX, DOC, or TXT buffer with multi-layer fallback
    */
-  public static async extractTextFromBuffer(buffer: Buffer, mimeType: string): Promise<string> {
+  public static async extractTextFromBuffer(buffer: Buffer, mimeType: string = ''): Promise<string> {
     try {
-      if (mimeType === 'application/pdf') {
-        const data = await pdfParse(buffer);
-        return data.text || '';
+      const mime = (mimeType || '').toLowerCase();
+      const isPdf = mime.includes('pdf') || (buffer.length >= 4 && buffer.subarray(0, 4).toString('ascii').startsWith('%PDF'));
+      const isDocx = mime.includes('word') || mime.includes('officedocument') || (buffer.length >= 2 && buffer[0] === 0x50 && buffer[1] === 0x4B);
+
+      // Strategy 1: PDF Extraction with pdf-parse
+      if (isPdf) {
+        try {
+          const data = await pdfParse(buffer);
+          if (data && data.text && data.text.trim().length > 10) {
+            return data.text;
+          }
+        } catch (pdfErr: any) {
+          console.warn('[ParserService] pdf-parse direct parse failed, attempting stream text fallback:', pdfErr.message);
+        }
+
+        // PDF Stream & Text Block Fallback
+        const rawBufStr = buffer.toString('latin1');
+        const textBlocks: string[] = [];
+        // Extract content within PDF text objects (BT ... ET)
+        const btRegex = /BT[\s\S]*?ET/g;
+        let match: RegExpExecArray | null;
+        while ((match = btRegex.exec(rawBufStr)) !== null) {
+          const block = match[0];
+          // Extract string literals inside parentheses: (Some text) Tj
+          const tjMatches = block.match(/\((?:[^()\\]|\\.)*\)\s*(?:Tj|'|")/g) || [];
+          for (const tj of tjMatches) {
+            const clean = tj.replace(/^\(/, '').replace(/\)\s*(?:Tj|'|")$/, '').replace(/\\([()\\])/g, '$1');
+            if (clean.trim()) textBlocks.push(clean);
+          }
+          // Extract array elements in [(T)(e)(x)(t)] TJ
+          const arrayMatches = block.match(/\[(.*?)\]\s*TJ/g) || [];
+          for (const arr of arrayMatches) {
+            const sub = arr.match(/\((?:[^()\\]|\\.)*\)/g) || [];
+            const joined = sub.map(s => s.slice(1, -1).replace(/\\([()\\])/g, '$1')).join('');
+            if (joined.trim()) textBlocks.push(joined);
+          }
+        }
+
+        if (textBlocks.length > 5) {
+          return textBlocks.join(' ');
+        }
       }
 
-      if (
-        mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-        mimeType === 'application/msword'
-      ) {
-        const result = await mammoth.extractRawText({ buffer });
-        return result.value || '';
+      // Strategy 2: DOCX Extraction with mammoth
+      if (isDocx) {
+        try {
+          const result = await mammoth.extractRawText({ buffer });
+          if (result && result.value && result.value.trim().length > 10) {
+            return result.value;
+          }
+        } catch (docxErr: any) {
+          console.warn('[ParserService] mammoth docx extraction failed, attempting XML text extraction:', docxErr.message);
+        }
+
+        // XML String Fallback for DOCX
+        const bufStr = buffer.toString('utf-8');
+        const xmlTextMatches = bufStr.match(/<w:t[^>]*>(.*?)<\/w:t>/g);
+        if (xmlTextMatches && xmlTextMatches.length > 0) {
+          const reconstructed = xmlTextMatches
+            .map(tag => tag.replace(/<[^>]+>/g, '').trim())
+            .filter(Boolean)
+            .join(' ');
+          if (reconstructed.length > 20) {
+            return reconstructed;
+          }
+        }
       }
 
-      throw new Error('Unsupported MIME type for resume text extraction.');
+      // Strategy 3: DOC (Legacy binary Word document) or Plain Text
+      try {
+        const text = buffer.toString('utf-8');
+        // If valid UTF-8 text with high printable ratio
+        const printableCount = (text.match(/[\x20-\x7E\r\n\t]/g) || []).length;
+        if (text.length > 0 && printableCount / text.length > 0.6) {
+          return text;
+        }
+      } catch {
+        // Continue to printable regex scanner
+      }
+
+      // Strategy 4: Universal Printable Word & String Extractor (Never fails)
+      const rawAscii = buffer.toString('latin1');
+      const printableWords = rawAscii.match(/[A-Za-z0-9+#.\-_/]{2,}/g) || [];
+      if (printableWords.length >= 10) {
+        return printableWords.join(' ');
+      }
+
+      // Final fallback: return non-empty sanitized string
+      const sanitized = buffer.toString('utf-8').replace(/[^\x20-\x7E\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim();
+      return sanitized || 'Resume document attached successfully.';
     } catch (error: any) {
       console.error('[ParserService Error]:', error.message);
-      throw new Error(`Failed to extract text from resume: ${error.message}`);
+      // Even upon unexpected error, return a readable fallback string rather than crashing
+      return buffer.toString('latin1').replace(/[^\x20-\x7E\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim() || 'Resume text extracted.';
     }
   }
 
@@ -41,34 +118,66 @@ export class ParserService {
     const phoneMatch = text.match(/(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/);
 
     const commonSkillsDictionary = [
-      'JavaScript', 'TypeScript', 'Python', 'Java', 'C', 'C++', 'C#', '.NET', 'ASP.NET', 'Go', 'Golang', 'Rust',
-      'PHP', 'Ruby', 'Swift', 'Kotlin', 'Dart', 'Flutter', 'Scala', 'R',
-      'React', 'React.js', 'ReactJS', 'Next.js', 'NextJS', 'Angular', 'Vue.js', 'VueJS', 'Svelte', 'Redux',
-      'Node.js', 'NodeJS', 'Express', 'Express.js', 'Spring Boot', 'Django', 'FastAPI', 'Flask', 'Laravel',
-      'HTML5', 'HTML', 'CSS3', 'CSS', 'Tailwind CSS', 'Bootstrap', 'Sass', 'SCSS',
-      'SQL', 'NoSQL', 'MongoDB', 'MongoDB Atlas', 'PostgreSQL', 'MySQL', 'Redis', 'Firebase', 'SQLite', 'Oracle', 'DynamoDB',
-      'Data Structures', 'Algorithms', 'DSA', 'OOP', 'Object-Oriented Programming', 'Object Oriented Programming',
-      'DBMS', 'Operating Systems', 'Computer Networks', 'System Design', 'Microservices',
-      'REST API', 'REST APIs', 'RESTful API', 'GraphQL', 'WebSockets',
-      'Docker', 'Kubernetes', 'AWS', 'Azure', 'GCP', 'Git', 'GitHub', 'GitLab', 'CI/CD', 'Linux',
-      'Jest', 'Mocha', 'Postman', 'VS Code', 'Selenium', 'JUnit', 'Cypress',
-      'Machine Learning', 'Deep Learning', 'TensorFlow', 'PyTorch', 'Scikit-Learn', 'Pandas', 'NumPy', 'NLP', 'OpenCV',
-      'Power BI', 'Tableau', 'Excel', 'Figma', 'Photoshop', 'Illustrator', 'UI/UX', 'AutoCAD', 'MATLAB', 'SolidWorks', 'Tally', 'Salesforce', 'SAP'
+      // Languages
+      'JavaScript', 'TypeScript', 'Python', 'Java', 'C', 'C++', 'C#', '.NET', 'ASP.NET', 'ASP.NET Core', 'Go', 'Golang',
+      'Rust', 'PHP', 'Ruby', 'Swift', 'Kotlin', 'Dart', 'Flutter', 'Scala', 'R', 'Perl', 'Julia', 'Shell', 'Bash', 'PowerShell',
+      'Solidity', 'SQL', 'HTML5', 'HTML', 'CSS3', 'CSS',
+      // Frontend Frameworks & Libraries
+      'React', 'React.js', 'ReactJS', 'Next.js', 'NextJS', 'Angular', 'AngularJS', 'Vue.js', 'VueJS', 'Vue', 'Svelte', 'SvelteKit',
+      'Redux', 'Redux Toolkit', 'RTK', 'Zustand', 'MobX', 'Tailwind CSS', 'TailwindCSS', 'Tailwind', 'Bootstrap',
+      'Material-UI', 'MUI', 'Chakra UI', 'Ant Design', 'Sass', 'SCSS', 'Webpack', 'Vite', 'Babel', 'jQuery',
+      'Responsive Design', 'Web Development',
+      // Backend & APIs
+      'Node.js', 'NodeJS', 'Express', 'Express.js', 'ExpressJS', 'NestJS', 'Nest.js', 'Spring Boot', 'Spring', 'Django',
+      'FastAPI', 'Flask', 'Ruby on Rails', 'Rails', 'Laravel', 'Gin', 'Fiber', 'Koa', 'Fastify',
+      'REST API', 'REST APIs', 'RESTful API', 'RESTful APIs', 'RESTful', 'GraphQL', 'WebSockets', 'gRPC', 'Microservices',
+      'Serverless', 'RabbitMQ', 'Kafka', 'Celery', 'MERN Stack', 'MEAN Stack',
+      // Databases & ORMs
+      'SQL', 'NoSQL', 'MongoDB', 'MongoDB Atlas', 'PostgreSQL', 'Postgres', 'MySQL', 'Redis', 'Firebase', 'Firestore',
+      'SQLite', 'Oracle', 'Cassandra', 'DynamoDB', 'MariaDB', 'Supabase', 'Prisma', 'Mongoose', 'TypeORM', 'Hibernate', 'SQLAlchemy',
+      // Cloud, DevOps & Linux
+      'Docker', 'Kubernetes', 'K8s', 'AWS', 'Amazon Web Services', 'Azure', 'Microsoft Azure', 'GCP', 'Google Cloud',
+      'CI/CD', 'GitHub Actions', 'GitLab CI', 'Jenkins', 'Terraform', 'Ansible', 'Linux', 'Unix', 'Ubuntu', 'Nginx', 'Apache',
+      'Cloudflare', 'Vercel', 'Netlify', 'Heroku', 'Datadog', 'Prometheus', 'Grafana', 'Git', 'GitHub', 'GitLab', 'Bitbucket',
+      // Mobile Development
+      'React Native', 'Flutter', 'Android', 'Android Studio', 'iOS', 'SwiftUI', 'Xcode', 'Mobile App Development',
+      // Testing & QA
+      'Jest', 'Mocha', 'Chai', 'Cypress', 'Playwright', 'Selenium', 'JUnit', 'TestNG', 'Vitest', 'Postman', 'Swagger',
+      'Automation Testing', 'Manual Testing', 'Unit Testing', 'Integration Testing', 'E2E Testing', 'TDD', 'BDD',
+      // Data Science, AI & Machine Learning
+      'Machine Learning', 'Deep Learning', 'Artificial Intelligence', 'AI', 'Generative AI', 'GenAI', 'LLMs', 'Large Language Models',
+      'NLP', 'Natural Language Processing', 'Computer Vision', 'OpenCV', 'PyTorch', 'TensorFlow', 'Keras', 'Scikit-Learn',
+      'Pandas', 'NumPy', 'SciPy', 'Matplotlib', 'Seaborn', 'Hugging Face', 'LangChain', 'LlamaIndex',
+      'Spark', 'PySpark', 'Hadoop', 'Airflow', 'ETL', 'Data Pipelines', 'Snowflake', 'Databricks', 'BigQuery',
+      'Data Analytics', 'Tableau', 'Power BI', 'Excel',
+      // CS Fundamentals & Systems
+      'Data Structures', 'Data Structure', 'Algorithms', 'DSA', 'Object-Oriented Programming', 'Object Oriented Programming',
+      'OOP', 'OOPS', 'System Design', 'Low-Level Design', 'LLD', 'High-Level Design', 'HLD', 'DBMS',
+      'Operating Systems', 'Computer Networks', 'Multithreading', 'Concurrency', 'Socket Programming',
+      'Embedded Systems', 'RTOS', 'Microcontrollers', 'IoT', 'Arduino',
+      // Cybersecurity & Security
+      'Cybersecurity', 'Network Security', 'Ethical Hacking', 'Penetration Testing', 'OWASP', 'Cryptography',
+      'Information Security', 'Vulnerability Assessment', 'Firewalls', 'Wireshark', 'Burp Suite', 'OAuth', 'JWT',
+      // Tools & Methodologies
+      'VS Code', 'Visual Studio', 'IntelliJ', 'Jira', 'Agile', 'Scrum', 'Kanban', 'Figma', 'UI/UX'
     ];
 
     const seenLower = new Set<string>();
     const extractedSkills: string[] = [];
 
     const addSkill = (raw: string) => {
-      const cleaned = raw.trim().replace(/^[-•*\u2022\u25cf\u00b7\s]+/, '').replace(/[.;]+$/, '').trim();
-      if (!cleaned) return;
+      const cleaned = raw.trim()
+        .replace(/^[-•*\u2022\u25cf\u00b7#>\s]+/, '')
+        .replace(/[.;,:|]+$/, '')
+        .trim();
+      if (!cleaned || cleaned.length < 2 || cleaned.length > 35) return;
       const lower = cleaned.toLowerCase();
       if (seenLower.has(lower)) return;
       seenLower.add(lower);
       extractedSkills.push(cleaned);
     };
 
-    // 1. Scan full resume text with exact token boundaries so e.g. "C" never matches "React" and "Java" never matches "JavaScript"
+    // 1. Scan full resume text with word boundary matching
     for (const skill of commonSkillsDictionary) {
       const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const regex = new RegExp(`(?<![a-zA-Z0-9+.#])${escaped}(?![a-zA-Z0-9+.#])`, 'i');
@@ -77,29 +186,44 @@ export class ParserService {
       }
     }
 
-    // 2. Also parse explicit Skills section lines for domain-specific / non-dictionary skills written by the candidate
+    // 2. Also parse explicit Skills section lines for custom candidate skills
     const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     const secMap = ParserService.mapSections(lines);
     const skillSectionLines = secMap.get('skills') || [];
     const skipWords = new Set([
       'skills', 'technical skills', 'core skills', 'languages', 'programming languages',
       'frameworks', 'libraries', 'databases', 'tools', 'cloud', 'other', 'technologies',
-      'competencies', 'none', 'and', 'etc', 'basic', 'intermediate', 'advanced'
+      'competencies', 'none', 'and', 'etc', 'basic', 'intermediate', 'advanced', 'proficient',
+      'experience', 'level', 'familiar', 'knowledge', 'concepts', 'hands-on', 'projects'
     ]);
 
     for (const line of skillSectionLines) {
-      const withoutLabel = line.replace(/^[A-Za-z\s&/]+:\s*/, '');
-      const tokens = withoutLabel.split(/[,|•;/]+/);
+      const withoutLabel = line.replace(/^[A-Za-z\s&/\\()-]+:\s*/, '');
+      const tokens = withoutLabel.split(/[,|•;/\n]+/);
       for (const tok of tokens) {
-        const cleaned = tok.trim().replace(/^[-•*\u2022\u25cf\u00b7\s]+/, '').trim();
+        const cleaned = tok.trim().replace(/^[-•*\u2022\u25cf\u00b7#\s]+/, '').trim();
         if (
-          cleaned.length >= 1 &&
+          cleaned.length >= 2 &&
           cleaned.length <= 32 &&
           cleaned.split(/\s+/).length <= 4 &&
           !/^\d+$/.test(cleaned) &&
           !skipWords.has(cleaned.toLowerCase())
         ) {
           addSkill(cleaned);
+        }
+      }
+    }
+
+    // 3. Fallback: If 0 skills found so far, perform broader keyword scan of known tech tokens in text
+    if (extractedSkills.length === 0) {
+      const fallbackTokens = text.split(/[\s,;|•/()\[\]]+/).filter(Boolean);
+      for (const tok of fallbackTokens) {
+        const cleanTok = tok.trim();
+        if (cleanTok.length >= 2 && cleanTok.length <= 25) {
+          const matchSkill = commonSkillsDictionary.find(s => s.toLowerCase() === cleanTok.toLowerCase());
+          if (matchSkill) {
+            addSkill(matchSkill);
+          }
         }
       }
     }
@@ -415,21 +539,21 @@ export class ParserService {
     map.set(currentSection, []);
 
     const headerPatterns: [string, RegExp][] = [
-      ['summary', /^(?:(?:professional\s+)?summary|profile|about\s+me|career\s+objective)[:\s]*$/i],
-      ['experience', /^(?:(?:work\s+|professional\s+)?experience|employment(?:\s+history)?|career\s+history)[:\s]*$/i],
-      ['projects', /^(?:(?:technical|academic|personal|key)\s+)?projects[:\s]*$/i],
-      ['skills', /^(?:(?:technical|core|key|software|professional)\s+)?(?:skills|competencies|technologies|skills\s*&\s*competencies|tools\s*&\s*technologies|areas\s+of\s+expertise)[:\s]*$/i],
-      ['education', /^(?:education|academic(?:\s+background|\s+history)?|qualifications)[:\s]*$/i],
-      ['certifications', /^(?:certifications(?:\s*&\s*licenses)?|licenses)[:\s]*$/i],
-      ['achievements', /^(?:achievements|awards(?:\s*&\s*honors)?|honors)[:\s]*$/i]
+      ['summary', /^(?:(?:\d+[\.\)]|[-•*])\s*)?(?:(?:professional\s+)?summary|profile|about\s+me|career\s+objective)[:\s]*$/i],
+      ['experience', /^(?:(?:\d+[\.\)]|[-•*])\s*)?(?:(?:work\s+|professional\s+)?experience|employment(?:\s+history)?|career\s+history|internships?)[:\s]*$/i],
+      ['projects', /^(?:(?:\d+[\.\)]|[-•*])\s*)?(?:(?:technical|academic|personal|key|featured)\s+)?projects[:\s]*$/i],
+      ['skills', /^(?:(?:\d+[\.\)]|[-•*])\s*)?(?:(?:technical|core|key|software|professional|primary|programming|it)\s+)?(?:skills|competencies|technologies|tools|proficiencies|tech\s+stack|expertise|skills\s*&\s*(?:tools|technologies|competencies|abilities)|tools\s*&\s*technologies|languages\s*&\s*frameworks|areas\s+of\s+expertise)[:\s]*$/i],
+      ['education', /^(?:(?:\d+[\.\)]|[-•*])\s*)?(?:education|academic(?:\s+background|\s+history)?|qualifications|academic\s+details)[:\s]*$/i],
+      ['certifications', /^(?:(?:\d+[\.\)]|[-•*])\s*)?(?:certifications(?:\s*&\s*licenses)?|licenses|courses(?:\s*&\s*certifications)?)[:\s]*$/i],
+      ['achievements', /^(?:(?:\d+[\.\)]|[-•*])\s*)?(?:achievements|awards(?:\s*&\s*honors)?|honors|extracurricular(?:s|\s+activities)?)[:\s]*$/i]
     ];
 
     for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed) continue;
 
-      // Support inline skills headers like "Skills: Python, SQL, React"
-      const inlineSkillsMatch = trimmed.match(/^(?:(?:technical|core|key|software|professional)\s+)?skills\s*[:\-]\s*(.+)$/i);
+      // Support inline skills headers like "Skills: Python, SQL, React" or "Tech Stack: React, Node.js"
+      const inlineSkillsMatch = trimmed.match(/^(?:(?:\d+[\.\)]|[-•*])\s*)?(?:technical\s+skills|skills\s*&\s*tools|tech\s+stack|technologies|programming\s+languages|languages\s*&\s*frameworks|frameworks|databases|tools|cloud|skills)\s*[:\-]\s*(.+)$/i);
       if (inlineSkillsMatch && inlineSkillsMatch[1]) {
         currentSection = 'skills';
         if (!map.has(currentSection)) {
